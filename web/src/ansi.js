@@ -112,3 +112,12 @@ export function ansiToHtml(raw) {
   close();
   return out;
 }
+
+/** 剥离 ANSI 转义序列，返回纯文本（复制日志用）。 @param {string} raw */
+export function stripAnsi(raw) {
+  return String(raw ?? "")
+    .replace(/\r/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .replace(/\x1b/g, "");
+}

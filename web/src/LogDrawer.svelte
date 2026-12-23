@@ -1,7 +1,7 @@
 <script>
   /** 底部日志抽屉：SSE-over-POST 流式 + 轮询兜底；follow() 供 App 调用。 */
   import { streamJob } from "./api.js";
-  import { ansiToHtml } from "./ansi.js";
+  import { ansiToHtml, stripAnsi } from "./ansi.js";
 
   let open = $state(false);
   let title = $state("-");
@@ -9,9 +9,35 @@
   /** @type {{raw: string, html: string}[]} */
   let lines = $state([]);
   let box = $state(null);
+  let copyState = $state(""); // "" | "ok" | "err"
+  let copyTimer = null;
   /** 上一个跟踪流的取消器：连续跑任务时先断旧流，避免两条流交织写同一日志 */
   let curAbort = null;
   const MAX_LINES = 5000;
+
+  async function copyLogs() {
+    if (!lines.length) return;
+    const text = lines.map(l => stripAnsi(l.raw)).join("\n");
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch { /* 非安全上下文或权限被拒，降级 execCommand */ }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;left:-9999px;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      ta.remove();
+    }
+    copyState = ok ? "ok" : "err";
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyState = ""; }, 1500);
+  }
 
   /** @param {string} msg */
   function append(msg) {
@@ -31,7 +57,7 @@
     curAbort?.abort();
     curAbort = new AbortController();
     const signal = curAbort.signal;
-    title = t; lines.length = 0; status = "运行中"; open = true;
+    title = t; lines.length = 0; status = "运行中"; copyState = ""; open = true;
     await streamJob(id, {
       log: append,
       status: (st, err) => { status = (st === "ok" ? "成功" : st === "failed" ? "失败" : st); if (err) append(`[Failed] ${err}`); },
@@ -49,7 +75,10 @@
     <div class="bar">
       <span class="t">{title}</span>
       <span class="st {(status === '成功') ? 'ok' : (status === '失败') ? 'failed' : ''}">{status}</span>
-      <button style="margin-left:auto" onclick={() => (open = false)}>关闭</button>
+      <button style="margin-left:auto" disabled={!lines.length} onclick={copyLogs}>
+        {copyState === "ok" ? "已复制" : copyState === "err" ? "复制失败" : "复制日志"}
+      </button>
+      <button onclick={() => (open = false)}>关闭</button>
     </div>
     <div class="lines" bind:this={box}>
       {#each lines as l}
