@@ -37,11 +37,15 @@ export async function getRefs(repoDir, opts = {}) {
             const bT = b.refType === "tag" ? 0 : 1;
             if (aT !== bT) return aT - bT;
             if (a.refType !== "tag") return a.name.localeCompare(b.name);
-            // 版本号降序：锚定剥离前缀 v；非数字段按 0（NaN 安全）
+            // 版本号降序：锚定剥离前缀 v；非数字段按 0（NaN 安全）；先逐段比较数值，再比段数
             const ver = (s) => s.replace(/^v/, "").split(".").map(n => parseInt(n, 10) || 0);
             const ap = ver(a.name), bp = ver(b.name);
-            const cmp = ap.reduce((acc, v, i) => acc || v - (bp[i] || 0), 0);
-            return -(ap.length - bp.length || cmp);
+            const len = Math.max(ap.length, bp.length);
+            for (let i = 0; i < len; i++) {
+                const diff = (ap[i] || 0) - (bp[i] || 0);
+                if (diff !== 0) return -diff;
+            }
+            return -(ap.length - bp.length);
         });
 }
 

@@ -37,9 +37,9 @@ export function makeInfer(g) {
       if (!src) return undefined;
       if (src.type === "path.resolve") return inferPathResolve(src, depth + 1);
       if (src.type === "string.join") return inferStringJoin(src, depth + 1);
-      // struct.split 的出口 id 即字段名（structSplit 动态出口）——按字段名回溯 struct 值域
-      if (src.type === "struct.split") return resolveStructFieldValue(src.id, handleId, depth + 1);
-      const key = typeMap[src.type]?.outputValueKey ?? handleId;
+      // struct.split 的出口 id 即字段名（structSplit 动态出口）——按源出口字段名回溯 struct 值域
+      if (src.type === "struct.split") return resolveStructFieldValue(src.id, e.sourceHandle, depth + 1);
+      const key = typeMap[src.type]?.outputValueKey ?? e.sourceHandle;
       return src.data?.[key];
     }
     const self = nodes.find(n => n.id === nodeId);

@@ -232,7 +232,7 @@ function persistSoon(run) {
 export function listRuns(limit = 50) {
     if (!fs.existsSync(RUNS_DIR)) return [];
     return fs.readdirSync(RUNS_DIR)
-        .filter(f => /^[0-9a-z]+-\d+\.json$/.test(f))
+        .filter(f => /^[0-9a-z]+-[0-9a-z]+\.json$/.test(f))
         .sort().reverse()
         .slice(0, limit)
         .map(f => readJson(path.join(RUNS_DIR, f)))

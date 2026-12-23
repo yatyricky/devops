@@ -12,7 +12,7 @@ export function toDocument(nodes, edges, tasks, title, repoDir) {
     ...(title ? { title } : {}),
     version: 1,
     ...(repoDir ? { repoDir } : {}),
-    nodes: realNodes.map(n => ({ id: n.id, type: n.type, position: [Math.round(n.position.x), Math.round(n.position.y)], data: stripDecor(n.data) })),
+    nodes: realNodes.map(n => ({ id: n.id, type: n.data?.__origType ?? n.type, position: [Math.round(n.position.x), Math.round(n.position.y)], data: stripDecor(n.data) })),
     edges: edges.filter(e => !isTunnelEdge(e)).map(e => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, ...(e.kind ? { kind: e.kind } : {}) })),
     tasks: JSON.parse(JSON.stringify(tasks)),
     // 分组：从 groupbox 节点还原（空组丢弃——全部成员删掉的组不再保留；collapsed 随条持久化）

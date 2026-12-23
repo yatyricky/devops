@@ -247,9 +247,11 @@
       if (!sshErr && aliasFromInput && sshResolved && sshResolved.fromConfig === false) {
         sshErr = `别名 "${aliasFromInput}" 不在 ~/.ssh/config 中（刷新后未命中）`;
       }
-      ui.pickerFresh[id] = aliasFromInput || alias;
+      if (sshErr) delete ui.pickerFresh[id];
+      else ui.pickerFresh[id] = aliasFromInput || alias;
     } catch (e) {
       sshErr = e.message;
+      delete ui.pickerFresh[id];
     } finally {
       sshRefreshing = false;
     }

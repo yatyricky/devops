@@ -49,35 +49,42 @@ export function structFieldsFromShape(t) {
  * @param {number} [depth]
  * @returns {string | undefined}
  */
-export function deriveJsonText(env, nodeId, depth = 0) {
+function deriveStringSource(env, srcId, sourceHandle, depth) {
     if (depth > 8) return undefined;
-    const node = (env?.nodes ?? []).find(n => n.id === nodeId);
-    if (!node) return undefined;
-    const selfLit = node.data?.lit?.json;
-    if (selfLit !== undefined) return String(selfLit);
-    const e = (env?.edges ?? []).find(x => x.kind !== "seq" && !isTunnelEdge(x) && x.target === nodeId && x.targetHandle === "json");
-    if (!e) return undefined;
-    const src = (env?.nodes ?? []).find(n => n.id === e.source);
+    const src = (env?.nodes ?? []).find(n => n.id === srcId);
     if (!src) return undefined;
     if (src.type === "string.const") return src.data?.value === undefined ? undefined : String(src.data.value);
     if (src.type === "select.one") {
         const pick = src.data?.pick;
         if (!pick) return undefined;
         const pw = (env?.edges ?? []).find(x => x.kind !== "seq" && !isTunnelEdge(x) && x.target === src.id && x.targetHandle === pick);
-        if (!pw) return undefined;
-        return deriveJsonText(env, pw.source, depth + 1);
+        if (pw) return deriveStringSource(env, pw.source, pw.sourceHandle, depth + 1);
+        const lit = src.data?.lit?.[pick];
+        return lit !== undefined ? String(lit) : undefined;
     }
     if (src.type === "struct.split") {
-        // split 的字段出口 = 其 struct 源的字段：fromjson 的入边 sourceHandle 即字段名。
+        // split 的字段出口 = 其 struct 源的字段：sourceHandle 即字段名。
         // 源是 struct.make 且该字段（string）有字面值 → 值即 JSON 文本；其它 struct 源
         // （selector/fromjson）无字段字面量，不可作为文本提供者 → undefined。
         const sw = (env?.edges ?? []).find(x => x.kind !== "seq" && !isTunnelEdge(x) && x.target === src.id && x.targetHandle === "struct");
         if (!sw) return undefined;
         const make = (env?.nodes ?? []).find(n => n.id === sw.source);
         if (make?.type !== "struct.make") return undefined;
-        const f = (make.data?.fields ?? []).find(x => x.key === e.sourceHandle);
+        const f = (make.data?.fields ?? []).find(x => x.key === sourceHandle);
         return f && f.type === "string" && f.value !== undefined && f.value !== "" ? String(f.value) : undefined;
     }
+    return undefined;
+}
+
+export function deriveJsonText(env, nodeId, depth = 0) {
+    if (depth > 8) return undefined;
+    const node = (env?.nodes ?? []).find(n => n.id === nodeId);
+    if (!node) return undefined;
+    // 连线优先于字面量（与引擎执行期语义一致）
+    const e = (env?.edges ?? []).find(x => x.kind !== "seq" && !isTunnelEdge(x) && x.target === nodeId && x.targetHandle === "json");
+    if (e) return deriveStringSource(env, e.source, e.sourceHandle, depth + 1);
+    const selfLit = node.data?.lit?.json;
+    if (selfLit !== undefined) return String(selfLit);
     return undefined;
 }
 

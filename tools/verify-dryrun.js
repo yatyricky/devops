@@ -1390,4 +1390,92 @@ await test("infer: make→selector→split 链编辑期推导字段常量（连�
     assert.strictEqual(mk(cyc).resolvePortValue("sess", "alias"), undefined, "环熔断 → undefined");
 });
 
+await test("P1-1 toDocument: 未知类型节点保存时还原 __origType 并剥除装饰字段", async () => {
+    const { toDocument } = await import("../web/src/lib/docIO.js");
+    const doc = toDocument(
+        [{ id: "u1", type: "unknown", position: { x: 10.4, y: 20.6 }, data: { __type: "legacy.foo", __origType: "legacy.foo", bar: 1 } }],
+        [], {}, "demo", "",
+    );
+    assert.strictEqual(doc.nodes[0].type, "legacy.foo", "保存时应还原原始类型");
+    assert.strictEqual("__origType" in doc.nodes[0].data, false, "__origType 应剥除");
+    assert.strictEqual(doc.nodes[0].data.bar, 1, "业务字段保留");
+});
+
+await test("P1-2 deriveJsonText: select.one 上游递归解析 + 连线优先于字面量", () => {
+    const doc = {
+        nodes: [
+            { id: "c1", type: "string.const", data: { value: '{"k":"v1"}' } },
+            { id: "c2", type: "string.const", data: { value: '{"k":"v2"}' } },
+            { id: "sel", type: "select.one", data: { pick: "in2" } },
+            { id: "fj", type: "struct.fromjson", data: { lit: { json: '{"stale":true}' } } },
+        ],
+        edges: [
+            { id: "e1", source: "c1", sourceHandle: "value", target: "sel", targetHandle: "in1" },
+            { id: "e2", source: "c2", sourceHandle: "value", target: "sel", targetHandle: "in2" },
+            { id: "e3", source: "sel", sourceHandle: "value", target: "fj", targetHandle: "json" },
+        ],
+    };
+    assert.strictEqual(deriveJsonText(doc, "fj"), '{"k":"v2"}', "string.const → select.one → fromjson 正确推导且连线优先于 lit");
+    // 连线到运行时节点时不得回落到过期 lit.json
+    const rtDoc = {
+        nodes: [
+            { id: "sh", type: "ssh.exec", data: { command: "echo hi" } },
+            { id: "fj", type: "struct.fromjson", data: { lit: { json: '{"stale":true}' } } },
+        ],
+        edges: [{ id: "e1", source: "sh", sourceHandle: "out", target: "fj", targetHandle: "json" }],
+    };
+    assert.strictEqual(deriveJsonText(rtDoc, "fj"), undefined, "连线到运行时源时返回 undefined，不读过期 lit");
+});
+
+await test("P1-3 infer: struct.split 出口字段名与目标端口名不同时按 sourceHandle 回溯", () => {
+    const typeMap = Object.fromEntries(Object.entries(NODE_TYPES).map(([k, v]) => [k, { ...v }]));
+    const doc = {
+        nodes: [
+            { id: "make", type: "struct.make", data: { fields: [{ key: "HOST_ALIAS", type: "string", value: "prod-sh" }] } },
+            { id: "split", type: "struct.split", data: {} },
+            { id: "sess", type: "ssh.session", data: {} },
+        ],
+        edges: [
+            { id: "e1", source: "make", sourceHandle: "struct", target: "split", targetHandle: "struct" },
+            { id: "e2", source: "split", sourceHandle: "HOST_ALIAS", target: "sess", targetHandle: "alias" },
+        ],
+    };
+    assert.strictEqual(makeInfer({ ...doc, typeMap }).resolvePortValue("sess", "alias"), "prod-sh");
+});
+
+await test("P1-5 listRuns: 识别 36 进制计数后缀的运行记录", async () => {
+    const { listRuns, RUNS_DIR } = await import("../engine/runner.js");
+    const fakeId = "zzzzzzzz-a";
+    const fp = path.join(RUNS_DIR, `${fakeId}.json`);
+    fs.writeFileSync(fp, JSON.stringify({ id: fakeId, status: "ok", logLines: [] }), "utf8");
+    try {
+        const list = listRuns(5);
+        assert.ok(list.some(r => r.id === fakeId), "listRuns 应包含 36 进制计数 id（如 -a）");
+    } finally {
+        try { fs.unlinkSync(fp); } catch { /* ignore */ }
+    }
+});
+
+await test("P1-6 getRefs: tag 版本排序优先比数值而非段数", async () => {
+    const { getRefs } = await import("../engine/gitops.js");
+    const { execSync } = await import("child_process");
+    const tmpRepo = path.join(ROOT, ".tmp", `verify-refs-${Date.now()}`);
+    fs.mkdirSync(tmpRepo, { recursive: true });
+    try {
+        const g = (c) => execSync(`git ${c}`, { cwd: tmpRepo, stdio: "ignore" });
+        g("init");
+        g('config user.email "test@local"');
+        g('config user.name "test"');
+        fs.writeFileSync(path.join(tmpRepo, "a.txt"), "1");
+        g("add .");
+        g('commit -m "init"');
+        for (const t of ["v1.0", "v1.0.0", "v1.0.1", "v1.2.0", "v1.10.0", "v2.0"]) g(`tag ${t}`);
+        const refs = await getRefs(tmpRepo, { log: () => {} });
+        const tags = refs.filter(r => r.refType === "tag").map(r => r.name);
+        assert.deepStrictEqual(tags, ["v2.0", "v1.10.0", "v1.2.0", "v1.0.1", "v1.0.0", "v1.0"]);
+    } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+});
+
 console.log(`\nOK: ${passed} 项断言全部通过`);
