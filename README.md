@@ -10,7 +10,7 @@
 ## 核心概念
 
 1. **一个 workflow = 一张节点图**（JSON 文件，可放磁盘任意位置，经 GUI「打开…」注册进最近列表；支持 `~/` 前缀路径自动展开）
-2. **节点有严格类型化插槽**：`struct / ssh / string / number / boolean / any`，类型不匹配的连线在编辑与保存时都会被拒绝
+2. **节点有严格类型化插槽**：`struct / ssh / string / number / boolean / any`，连线期与运行前严格校验（保存时仅做骨架校验，允许先保存未完成图，非法边在画布以红线标出）
 3. **任务 = 从图中选出的节点子图**（顺序无关，构成 1 个或多个 DAG；独立分支并发执行）
 4. **Struct 构造器/析构器**：字段（key + 类型 + 值）直接定义在图里，每个字段生成同名输入口（连线后手填失效）；析构器按上游字段自动生成出口。**workflow JSON 本身即机密文件——放在安全处，勿提交公共仓库**
 5. **Typed ports（内联字面量）**：每个输入口既可连线、也可直接在卡片上手填值（`data.lit`）；连线后手填失效，断开恢复
@@ -48,7 +48,7 @@ node cli.js run <名或路径> <task> --input ref=master
 - **节点卡片**：动态生成的 widget 表单（文本/枚举/键值/清单/stepper/struct 字段编辑）、refs/scripts/ssh 别名三类下拉（带刷新）、编辑期输出推断（path.resolve/string.join/template.render 显示将产出的值）
 - **任务栏**：tasks 按钮悬停高亮路径；点击运行（dry-run 勾选、prod 确认门禁）；「定义任务」= 点选节点保存为任务；「刷新列表」刷新画布上所有下拉
 - **顶部**：工作流列表（最近打开）、打开…/新建…（任意路径，弹窗确认）、保存；**自动保存**——可序列化字段/节点/边/任务的变更 600ms 防抖写盘，节点位置等布局变更靠手动保存（星号提示）
-- **底部**：日志抽屉（SSE 流式 + 断流轮询兜底，机密值打码，节点状态着色）
+- **底部**：日志抽屉（SSE 流式 + 断流轮询兜底，节点状态着色）
 
 ## 目录结构
 
@@ -56,9 +56,10 @@ node cli.js run <名或路径> <task> --input ref=master
 ├─ index.js               # 服务器：token 鉴权 + 全部 HTTP API + 任务队列 + SSE 日志 + 静态托管 web/dist
 ├─ cli.js                 # CLI 入口（与 GUI 共用 runner）
 ├─ engine/
-│  ├─ types.js            # 插槽类型规则（canConnect/coerce）
+│  ├─ rules.js            # 引擎与前端共享纯规则（类型/动态端口/任务选点校验，零 Node 依赖）
+│  ├─ types.js            # 插槽类型转发（指向 rules.js）
 │  ├─ nodes/              # 节点注册表：input/build/remote/util（元数据 + run）
-│  ├─ workflow.js         # 图校验 + 任务子图执行器（依赖闭包拓扑，层内并发）
+│  ├─ workflow.js         # 骨架校验 + 运行前严格校验 + 任务子图执行器（拓扑层内并发）
 │  ├─ runner.js           # 串行队列/.runs 持久化/audit.jsonl 审计/prod 门禁/副作用收尾
 │  ├─ registry.js         # 工作流发现（local-config.workflows）
 │  ├─ config.js           # local-config 读写 + 未测试节点清单
@@ -68,7 +69,7 @@ node cli.js run <名或路径> <task> --input ref=master
 ├─ local-config.json      # 运行配置（gitignored；example 见 local-config.example.json）
 ├─ node-types-untested.json # 「未测试」节点类型手工清单（入库）
 ├─ .runs/                 # 任务运行记录 + audit.jsonl（gitignored）
-└─ tools/verify-dryrun.js # 引擎自检（66 项断言，自带 fixture 不连网）
+└─ tools/verify-dryrun.js # 引擎自检（69 项断言，自带 fixture 不连网）
 ```
 
 ## 节点类型（31）
@@ -85,12 +86,10 @@ node cli.js run <名或路径> <task> --input ref=master
 ## 验证
 
 ```bash
-node tools/verify-dryrun.js   # 66 项断言：类型/图校验/子图语义/调度/门禁/节点行为（自带 fixture）
+node tools/verify-dryrun.js   # 69 项断言：类型/图校验/子图语义/调度/门禁/节点行为（自带 fixture）
 ```
 
 ## 文档
 
 - [docs/architecture.md](docs/architecture.md) —— 架构分层、关键决策、执行语义、前端要点
 - [docs/operations.md](docs/operations.md) —— 运维手册：初始化、部署、审计、安全、排障
-- [docs/buglog.md](docs/buglog.md) —— bug 修复记录（回归依据）
-- [docs/review-milestone-1.md](docs/review-milestone-1.md) —— 里程碑 1 全盘评审与下一阶段路线图（P0/P1/P2）

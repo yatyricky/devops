@@ -612,9 +612,12 @@
       counters.set(gid, cnt);
       const th = `tunnel-${side}-${k}`;
       hide.add(e.id);
+      // 段边继承原边语义：seq 边的段边仍是 seq（class 银色虚线）。缺 kind 会被装饰 effect 当数据边校验，
+      // __seqOut/__seqIn 解析不出端口 → 误判错误红线
+      const fwd = e.kind === "seq" ? { kind: "seq", class: "seq" } : {};
       // 段边端点必须是 groupbox 的 xyflow 节点 id（g.id = grp-${gid}），裸 gid 指向不存在的节点
-      want.push({ id: `tnl-${e.id}-a`, source: e.source, sourceHandle: e.sourceHandle ?? null, target: g.id, targetHandle: th, selectable: false });
-      want.push({ id: `tnl-${e.id}-b`, source: g.id, sourceHandle: th, target: e.target, targetHandle: e.targetHandle ?? null, selectable: false });
+      want.push({ id: `tnl-${e.id}-a`, ...fwd, source: e.source, sourceHandle: e.sourceHandle ?? null, target: g.id, targetHandle: th, selectable: false });
+      want.push({ id: `tnl-${e.id}-b`, ...fwd, source: g.id, sourceHandle: th, target: e.target, targetHandle: e.targetHandle ?? null, selectable: false });
     }
     // hidden 同步：hide 集内必 hidden、集外真实边必可见（收起→展开时自动复原直连边）
     if (edges.some(e => !isTunnelEdge(e) && hide.has(e.id) !== !!e.hidden)) {
@@ -624,11 +627,14 @@
     const curTnl = new Map(edges.filter(isTunnelEdge).map(e => [e.id, e]));
     const missing = [...want].filter(w => {
       const c = curTnl.get(w.id);
-      return !c || c.hidden || c.source !== w.source || c.target !== w.target || c.sourceHandle !== w.sourceHandle || c.targetHandle !== w.targetHandle;
+      return !c || c.hidden || c.source !== w.source || c.target !== w.target || c.sourceHandle !== w.sourceHandle || c.targetHandle !== w.targetHandle
+        || c.kind !== w.kind || c.class !== w.class;
     });
     const stale = [...curTnl.keys()].filter(id => !want.some(w => w.id === id));
     if (missing.length || stale.length) {
-      edges = [...edges.filter(e => !stale.includes(e.id)), ...missing.map(w => ({ ...w, animated: false }))];
+      // 替换式：待重建的段边先按 id 摘除，避免同 id 新旧两条并存
+      const drop = new Set([...stale, ...missing.map(w => w.id)]);
+      edges = [...edges.filter(e => !drop.has(e.id)), ...missing.map(w => ({ ...w, animated: false }))];
     }
   });
 

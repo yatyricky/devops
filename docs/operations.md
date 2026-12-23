@@ -17,8 +17,8 @@
 
    `workflows` 是最近打开的工作流列表（GUI「打开…」会自动追加；支持 `~/` 路径）。
 3. **设 token（强烈建议）**：`token` 为空 = API 完全开放。默认仅绑回环地址缓解了外网暴露，
-   但本机任意进程/浏览器可打 API（评审发现 `:id` 路径穿越、任意路径读写等未修项，见 review P0/P1）。
-   设置后在 GUI 右上角填一次即可（走 `x-devops-token` 头）。
+   但本机任意进程/浏览器仍可调用 API 读写工作流或触发任务。
+   设置后在 GUI 右上角填一次即可（走 `x-devops-token` 头，恒时比较）。
 4. **目标机准备**：Ubuntu + systemd + nginx；部署用户配好 NOPASSWD sudo（引擎用 `sudo -n`，缺失即快速失败）。
 5. **取指纹并锁定**：先跑一次 `--dry-run` 看计划；首次真实连接日志会打印服务器公钥 SHA256 指纹（base64），
    填回 SSH 会话卡片的「指纹」控件。之后所有连接做 timingSafeEqual 比对，不匹配直接拒绝。
@@ -64,8 +64,7 @@ node cli.js run <名或路径> rollback --input release=<name>
 - local-config.json、`.runs/`、`.tmp/`、web/dist 均已 gitignore；
 - 日志/输入值显示不做脱敏（2026-10-05 用户指示移除——工具用于安全环境，面板显示真实值）；
 - SSH 认证走 ~/.ssh/config 别名（IdentityFile）或 agent；生产部署前锁定主机指纹；
-- 需要局域网访问时改 host 并**务必设置 token**；
-- 已知未修安全项汇总见 [review-milestone-1.md](review-milestone-1.md) P0-2/P0-5/P0-6。
+- 需要局域网访问时改 host 并**务必设置 token**。
 
 ## 故障排查
 
@@ -73,7 +72,7 @@ node cli.js run <名或路径> rollback --input release=<name>
 |---|---|
 | `Refusing to run ... on prod without typed confirmation` | 预期行为：GUI 输入工作流名 / CLI `--confirm-prod` |
 | `HOST KEY MISMATCH` | 服务器重装或换 IP；确认后更新 SSH 会话卡片的指纹 |
-| 保存报「类型不兼容 / 多条连线 / 依赖更晚节点」 | 按提示改图；校验在保存与加载时同源执行 |
+| 运行报「类型不兼容 / 多条连线 / 必填输入未选入」 | 按提示改图；保存允许暂存未完成图，运行前由 `validateTaskRunnable` 严格拦截 |
 | `Working tree is not clean` | 提交/暂存仓库改动，或用 HEAD 部署 |
 | 连线拖到一半被拒（toast「连线被拒」） | 类型不匹配或插槽已有连线（任务级才校验唯一，编辑级先挡同槽） |
 | 收起组后想改跨组连线 | 收起态锁定增删——展开组再编辑 |
